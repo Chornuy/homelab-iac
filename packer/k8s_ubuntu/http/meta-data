@@ -1,4 +1,4 @@
-# installation of Ubuntu 22.04/24.04 without manual intervention.
+# installation of Ubuntu without manual intervention.
 
 autoinstall:
   version: 1
