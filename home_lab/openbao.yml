@@ -1,0 +1,18 @@
+---
+- name: Deploy OpenBao on the ODROID-C2 with TrueNAS NFS snapshot backups
+  hosts: openbao
+  become: true
+  gather_facts: true
+
+  # vars/openbao/vault.yml is Ansible-Vault encrypted and git-ignored.
+  # Copy vars/openbao/vault.example.yml, add the periodic backup token,
+  # then encrypt it before running this play.
+  vars_files:
+    - ["vars/openbao/vault.yml", "vars/openbao/vault.example.yml"]
+
+  vars:
+    openbao_nfs_server: "192.168.0.236"
+    openbao_nfs_export: "/mnt/tank/openbao-backups"
+
+  roles:
+    - openbao

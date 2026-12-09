@@ -93,6 +93,7 @@ cd home_lab
 ansible-playbook setup_ssh.yml
 ansible-playbook provision_odroids.yml
 ansible-playbook monitoring.yml
+ansible-playbook openbao.yml          # secrets manager on odroid-c2-1
 ```
 
 ## Kubernetes sample manifests
@@ -110,4 +111,6 @@ kubectl apply -f k8s_ymls/service.yml
 - Kubernetes bootstrap logic: `terraform/unbuntu_k8s/main.tf`
 - MikroTik provider config: `terraform/mikrotik/provider.tf`
 - ODROID inventory: `home_lab/inventory.ini`
+- OpenBao runbook (C2 + TrueNAS snapshots): `docs/openbao.md`
+- Kubernetes bootstrap runbook (cloud-init, no `remote-exec`): `docs/k8s-bootstrap.md`
 - Packer template: `packer/k8s_ubuntu`

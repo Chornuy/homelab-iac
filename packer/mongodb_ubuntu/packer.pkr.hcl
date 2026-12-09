@@ -30,7 +30,7 @@ variable "proxmox_iso_pool" {
 
 variable "ubuntu_image" {
   type    = string
-  default = "ubuntu-22.04.1-live-server-amd64.iso"
+  default = "ubuntu-26.04-live-server-amd64.iso"
 }
 
 variable "proxmox_storage_pool" {
@@ -45,12 +45,12 @@ variable "proxmox_storage_format" {
 
 variable "template_name" {
   type    = string
-  default = "mongo-7-db-template"
+  default = "mongo-8-ubuntu2604-template"
 }
 
 variable "template_description" {
   type    = string
-  default = "Ubuntu 22.04 with K8s, Cilium CLI, and Longhorn Deps"
+  default = "Ubuntu 26.04 with MongoDB 8.0, mongodb_exporter, Grafana Alloy, and first-boot bootstrap"
 }
 
 variable "proxmox_vm_id" {
@@ -58,7 +58,7 @@ variable "proxmox_vm_id" {
   default = 900
 }
 
-source "proxmox-iso" "mongodb-node" {
+source "proxmox-iso" "mongodb" {
   proxmox_url              = var.proxmox_url
   username                 = var.proxmox_username
   token                    = var.proxmox_api_token_secret
@@ -68,13 +68,12 @@ source "proxmox-iso" "mongodb-node" {
   template_name        = var.template_name
   template_description = var.template_description
 
-
   # VM Hardware Configuration
   vm_id   = var.proxmox_vm_id
-  vm_name = "ubuntu-mongodb-ha-template"
+  vm_name = "ubuntu-mongodb-template"
 
   cores           = 2
-  memory          = 4096 # MongoDB loves RAM for its execution cache
+  memory          = 4096 # MongoDB benefits from RAM for cache/working set
   os              = "l26"
   scsi_controller = "virtio-scsi-single"
 
@@ -92,7 +91,7 @@ source "proxmox-iso" "mongodb-node" {
   # scsi_controller = "virtio-scsi-pci"
 
   disks {
-    disk_size    = "20G" # Increased for K8s and Longhorn requirements
+    disk_size    = "20G"
     format       = var.proxmox_storage_format
     storage_pool = var.proxmox_storage_pool
     type         = "scsi"
@@ -130,7 +129,7 @@ source "proxmox-iso" "mongodb-node" {
 }
 
 build {
-  sources = ["source.proxmox-iso.mongodb-node"]
+  sources = ["source.proxmox-iso.mongodb"]
 
   provisioner "shell" {
     inline = [
@@ -138,7 +137,6 @@ build {
     ]
   }
 
-  # Run the shell script to install MongoDB and open up clustering parameters
   provisioner "shell" {
     script = "scripts/install-mongodb.sh"
   }

@@ -1,6 +1,7 @@
 #cloud-config
-# This template is rendered by Terraform
-
+# Rendered by Terraform (terraform/stacks/mongodb). This file contains MongoDB
+# credentials and the replica-set key: the rendered copy must stay gitignored.
+# Bootstrap runs in mongo-bootstrap.service, not in runcmd.
 hostname: ${hostname}
 fqdn: ${hostname}
 manage_etc_hosts: true
@@ -16,43 +17,43 @@ users:
 ssh_authorized_keys:
   - ${ssh_key}
 
-# Using the built-in packages module is safer than runcmd for basic installs
 packages:
   - curl
   - apt-transport-https
+  - parted
+  - xfsprogs
+  - jq
+
+write_files:
+  # Bootstrap inputs (credentials + cluster parameters). Shredded on success.
+  - path: /etc/mongo-bootstrap.env
+    owner: root:root
+    permissions: '0600'
+    content: |
+      ${indent(6, bootstrap_env)}
+
+  - path: /usr/local/sbin/mongo-bootstrap.sh
+    owner: root:root
+    permissions: '0700'
+    encoding: b64
+    content: ${bootstrap_script_b64}
+
+  - path: /etc/systemd/system/mongo-bootstrap.service
+    owner: root:root
+    permissions: '0644'
+    encoding: b64
+    content: ${bootstrap_unit_b64}
+
+  # Base mongod.conf rendered by Terraform; bootstrap applies it (and toggles
+  # authorization after initial user creation).
+  - path: /opt/mongodb/mongod.conf
+    owner: root:root
+    permissions: '0644'
+    encoding: b64
+    content: ${mongod_conf_b64}
 
 runcmd:
   - netplan apply
-  # 1. Wait up to 15 seconds for the Proxmox SCSI controller to fully present /dev/sdb to the OS
-  - until [ -b /dev/sdb ]; do echo "Waiting for sdb block device..."; sleep 1; done
-
-  # 2. Partition /dev/sdb cleanly into a single GPT partition (/dev/sdb1)
-  - parted -s /dev/sdb mklabel gpt
-  - parted -s -a optimal /dev/sdb mkpart primary xfs 0% 100%
-
-  # 3. Format the new block partition to high-performance XFS
-  - mkfs.xfs -f /dev/sdb1
-
-  # 4. Mount it temporarily to fix ownership configurations
-  - mount -t xfs -o defaults,noatime /dev/sdb1 /var/lib/mongodb
-  - chown -R mongodb:mongodb /var/lib/mongodb
-
-  # 5. Append the layout permanently to /etc/fstab so it mounts automatically on future VM reboots
-  - echo '/dev/sdb1 /var/lib/mongodb xfs defaults,noatime 0 0' >> /etc/fstab
-  - chown -R mongodb:mongodb /var/lib/mongodb
-
-
-  # 6. WRITE THE KEYFILE HERE (Now safely hitting the active XFS mount surface)
-  - |
-    cat << 'EOF' > /var/lib/mongodb/pve-cluster-keyfile
-    ${cluster_key_value}
-    EOF
-
-  # 7. Restrict file permissions and fix the ownership recursively
-  - chmod 0400 /var/lib/mongodb/pve-cluster-keyfile
-  - chown -R mongodb:mongodb /var/lib/mongodb
-
-  # 6. Finally, spin up the MongoDB cluster engine safely on the XFS drive
+  - systemctl enable --now qemu-guest-agent || true
   - systemctl daemon-reload
-  - systemctl enable mongod
-  - systemctl start mongod
+  - systemctl --no-block start mongo-bootstrap.service

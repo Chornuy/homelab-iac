@@ -1,0 +1,6 @@
+---
+- name: Configure MongoDB metrics exporter and log shipping
+  hosts: mongodb_nodes
+  become: true
+  roles:
+    - mongodb_monitoring

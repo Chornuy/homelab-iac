@@ -1,0 +1,42 @@
+---
+- name: Validate that a Loki push endpoint is configured
+  ansible.builtin.fail:
+    msg: "mongo_loki_url is empty; set it to the TrueNAS Loki push endpoint"
+  when: mongo_loki_url | length == 0
+
+- name: Ensure the Alloy configuration directory exists
+  ansible.builtin.file:
+    path: "{{ alloy_config_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Render Grafana Alloy configuration for MongoDB logs
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: "{{ alloy_config_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart alloy
+
+- name: Check that mongodb_exporter credentials were written by bootstrap
+  ansible.builtin.stat:
+    path: /etc/default/mongodb_exporter
+  register: mongodb_exporter_env
+
+- name: Ensure mongodb_exporter is enabled and running
+  ansible.builtin.systemd_service:
+    name: mongodb_exporter
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: mongodb_exporter_env.stat.exists
+
+- name: Ensure Grafana Alloy is enabled and running
+  ansible.builtin.systemd_service:
+    name: alloy
+    enabled: true
+    state: started
+    daemon_reload: true

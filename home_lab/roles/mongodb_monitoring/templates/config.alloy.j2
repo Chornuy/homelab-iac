@@ -1,0 +1,24 @@
+// Managed by Ansible role mongodb_monitoring. Do not edit on the node.
+logging {
+  level = "info"
+}
+
+local.file_match "mongodb" {
+  path_targets = [{
+    __path__ = "{{ mongodb_log_path }}",
+    job      = "{{ alloy_log_job }}",
+    host     = "{{ inventory_hostname }}",
+    instance = "{{ ansible_host }}",
+  }]
+}
+
+loki.source.file "mongodb" {
+  targets    = local.file_match.mongodb.targets
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "{{ mongo_loki_url }}"
+  }
+}

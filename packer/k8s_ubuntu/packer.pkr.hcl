@@ -80,6 +80,13 @@ variable "longhorn_version" {
   default = "v1.7.2"
 }
 
+variable "cilium_version" {
+  type = string
+  # Must match cilium_version in terraform/stacks/k8s (k8s 1.32 -> Cilium 1.18.x),
+  # otherwise the pre-pulled images are never used.
+  default = "v1.18.16"
+}
+
 variable "cilium_cli_version" {
   type    = string
   default = "v0.19.2"
@@ -126,7 +133,7 @@ source "proxmox-iso" "ubuntu" {
   scsi_controller = "virtio-scsi-single"
 
   disks {
-    disk_size    = "20G" # Increased for K8s and Longhorn requirements
+    disk_size    = "15G" # Increased for K8s and Longhorn requirements
     format       = var.proxmox_storage_format
     storage_pool = var.proxmox_storage_pool
     type         = "scsi"
@@ -175,18 +182,19 @@ build {
 
   provisioner "shell" {
     script = "scripts/k8s-prep.sh"
+
+    environment_vars = [
+      "K8S_VERSION=${var.k8s_version}",
+      "CRIO_VERSION=${var.crio_version}",
+      "LONGHORN_VERSION=${var.longhorn_version}",
+      "CILIUM_VERSION=${var.cilium_version}",
+      "CILIUM_CLI_VERSION=${var.cilium_cli_version}",
+      "LHS_VERSION=${var.longhorn_cli_version}",
+    ]
   }
 
   # 2. Cleanup and unique identity prep
   provisioner "shell" {
-      environment_vars = [
-      "K8S_VERSION=${var.k8s_version}",
-      "CRIO_VERSION=${var.crio_version}",
-      "LONGHORN_VERSION=${var.longhorn_version}",
-      "CILIUM_CLI_VERSION=${var.cilium_cli_version}",
-      "LHS_VERSION=${var.longhorn_cli_version}",
-    ]
-
     inline = [
       "sudo rm -f /etc/cloud/cloud.cfg.d/99-installer.cfg",
       "sudo truncate -s 0 /etc/machine-id",
@@ -206,5 +214,14 @@ build {
       # 4. Enable and start the serial terminal login daemon system hook
       "sudo systemctl enable serial-getty@ttyS0.service"
     ]
+  }
+
+  post-processor "manifest" {
+    output     = "manifests/manifest.json"
+    strip_path = true
+    custom_data = {
+      vm_id   = var.proxmox_vm_id # Or your respective variable/local name for VM ID
+      vm_name = var.template_name # Or your respective variable/local name for VM name
+    }
   }
 }

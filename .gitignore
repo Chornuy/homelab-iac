@@ -11,6 +11,9 @@
 inventory/hosts.ini
 # If you use ansible-vault, ignore the password file
 .vault_pass
+# Keep the example templates, ignore real vault files
+**/vars/**/vault.yml
+!**/vars/**/vault.example.yml
 
 # --- Packer ---
 output-*/

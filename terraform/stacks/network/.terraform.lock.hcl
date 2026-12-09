@@ -2,8 +2,7 @@
 # Manual edits may be lost in future updates.
 
 provider "registry.terraform.io/terraform-routeros/routeros" {
-  version     = "1.99.1"
-  constraints = "1.99.1"
+  version = "1.99.1"
   hashes = [
     "h1:slX5FrpPj7cboNLs4mb8UULrEqO18Q41SleUc2SaaXg=",
     "zh:1d94c6bfa50af17b02608b9dc050767aaaf665bb03fd6ef5dcb0ed20153d0349",
@@ -20,5 +19,27 @@ provider "registry.terraform.io/terraform-routeros/routeros" {
     "zh:e2352ded68b39b200a2e37c6b149cc95313cf0205ac553f638e85b8f28b76f63",
     "zh:ee5f855417cd6e6c568c742b45b76f777306de949fbfcd43151dbec41697b6c6",
     "zh:fcaff357fe794fdcc206934d75b1d74811fd33914c06bf47423281f9f41c6054",
+  ]
+}
+
+provider "registry.terraform.io/tohaua/routeros" {
+  version     = "1.101.16"
+  constraints = ">= 1.101.16"
+  hashes = [
+    "h1:pMyGKPT0Tj23PNWQg9iuiUvIofJZKeaqhKT4BjgdorY=",
+    "zh:05daeff33ab15bbced21bb343cc9646d0f8b8885d868aa290b7da5349bc8deee",
+    "zh:1a3042816ca4e43b131e478aa0a80b3d5ad25fd988c3a3a50e646bcff47099bb",
+    "zh:1a8ac6569cc41a201d4cbabb2559c5057aadb5782fa8bb9f3ba2ce127b0107fa",
+    "zh:37bc42ad598f5ecbfc1d19434788f7c712acbe6d03e58c260d9c7b3450409fce",
+    "zh:4e27f47e6b555ff20a770f96989c90c31ca69dc057935a6832d7f158ba9eb283",
+    "zh:648f14d0f0ff12de3453547f47e1fdc57ea93dd099ce9021ccb8405927b89205",
+    "zh:7e4e7d9582f45593f453b1b23bd96b4d653df604b2600795e4bb0a9574fc5999",
+    "zh:80d16fb5f471aa1a50ddc5931ac56057fb782086545c4e50958f283434a9ca44",
+    "zh:c114263383fa479e1cda9b19298a4e6ac9c3ed8e8ee0268a381a19edf3af537b",
+    "zh:d34a27c907597423afdd8f823a7a9eaa30402cdf7690bdc70adbd1f6390676c2",
+    "zh:df99341d5d1a6e7e1911f2d007037f13ea1a8842419afff34cc1525b58253397",
+    "zh:e29fb4f124d263cb483442f6967e3532283cefbac5ba533964252e267126a647",
+    "zh:f569b65999264a9416862bca5cd2a6177d94ccb0424f3a4ef424428912b9cb3c",
+    "zh:f6f87d10360058e8c58518c8708b7b2541ae4f25703e69c16dd36563d3bbbcb5",
   ]
 }

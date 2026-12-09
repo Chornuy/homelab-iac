@@ -9,12 +9,12 @@ resource "proxmox_vm_qemu" "vm" {
   target_node = var.target_node
   description = var.description
 
-  clone      = var.template_name
-  full_clone = var.full_clone
-  agent      = 1
-  memory     = var.memory
-  start_at_node_boot     = var.onboot
-  tags       = join(",", var.tags)
+  clone              = var.template_name
+  full_clone         = var.full_clone
+  agent              = 1
+  memory             = var.memory
+  start_at_node_boot = var.onboot
+  tags               = join(",", var.tags)
 
   os_type = "cloud-init"
   scsihw  = "virtio-scsi-single"
@@ -60,13 +60,14 @@ resource "proxmox_vm_qemu" "vm" {
   }
 
   network {
-    id      = var.network_id
-    model   = "virtio"
-    bridge  = var.bridge
-    macaddr = local.macaddr
+    id       = var.network_id
+    model    = "virtio"
+    bridge   = var.bridge
+    macaddr  = local.macaddr
+    firewall = var.firewall
   }
 
   lifecycle {
-    ignore_changes = [target_node, disks, sshkeys, network]
+    ignore_changes = [target_node, disks, sshkeys]
   }
 }

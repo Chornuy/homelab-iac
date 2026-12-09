@@ -1,0 +1,26 @@
+[Unit]
+Description=kubeadm bootstrap (driven by cloud-init)
+Documentation=file:///var/www/homelab/docs/k8s-bootstrap.md
+Wants=network-online.target crio.service
+After=network-online.target crio.service
+# The script also no-ops when its step is already done; this just avoids a
+# pointless restart after a reboot.
+ConditionPathExists=!/etc/kubernetes/bootstrap.done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# systemd starts units with a minimal environment: no HOME. Go-based tooling
+# (cilium-cli, helm) aborts with "neither $XDG_CACHE_HOME nor $HOME are
+# defined", and kubectl cannot find /root/.kube/config. This is why the
+# bootstrap works when the script is run by hand as root but not from here.
+Environment=HOME=/root
+Environment=XDG_CACHE_HOME=/root/.cache
+WorkingDirectory=/root
+# Retries live here rather than in cloud-init: a join legitimately has to wait
+# for the control plane, and a failed first boot should heal itself.
+ExecStart=/bin/bash -c 'for i in 1 2 3 4 5; do /usr/local/sbin/k8s-bootstrap.sh && exit 0; echo "attempt $i failed, retrying in 30s"; sleep 30; done; exit 1'
+TimeoutStartSec=45min
+
+# No [Install] section on purpose: cloud-init starts this once on first boot.
+# Re-run manually with `systemctl start k8s-bootstrap.service`.

@@ -1,0 +1,15 @@
+---
+- name: Restart OpenBao
+  ansible.builtin.systemd_service:
+    name: openbao
+    state: restarted
+    daemon_reload: true
+
+- name: Reload systemd for OpenBao backup units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart OpenBao backup timer
+  ansible.builtin.systemd_service:
+    name: openbao-backup.timer
+    state: restarted

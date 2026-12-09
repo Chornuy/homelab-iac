@@ -1,0 +1,17 @@
+{
+  "builds": [
+    {
+      "name": "ubuntu",
+      "builder_type": "proxmox-iso",
+      "build_time": 1794932241,
+      "files": null,
+      "artifact_id": "2500",
+      "packer_run_uuid": "a69a1da3-c120-745d-985d-749916edcdeb",
+      "custom_data": {
+        "vm_id": "2500",
+        "vm_name": "k8s-v1320-ubuntu260401"
+      }
+    }
+  ],
+  "last_run_uuid": "a69a1da3-c120-745d-985d-749916edcdeb"
+}

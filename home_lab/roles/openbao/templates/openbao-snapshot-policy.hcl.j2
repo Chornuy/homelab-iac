@@ -1,0 +1,6 @@
+# Least-privilege policy for Raft snapshot backups.
+# Apply once after initialisation:
+#   bao policy write raft-snapshot {{ openbao_backup_policy_file }}
+path "sys/storage/raft/snapshot" {
+  capabilities = ["read", "sudo"]
+}

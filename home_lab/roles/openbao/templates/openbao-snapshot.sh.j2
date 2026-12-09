@@ -1,0 +1,29 @@
+#!/bin/sh
+# Managed by Ansible (home_lab/roles/openbao).
+# Save an encrypted Raft snapshot to the TrueNAS NFS export and prune old ones.
+set -eu
+umask 077
+
+. /etc/openbao/backup.env
+
+: "${BAO_ADDR:?BAO_ADDR is not set}"
+: "${BAO_TOKEN:?BAO_TOKEN is not set}"
+export BAO_ADDR BAO_TOKEN
+if [ -n "${BAO_CACERT:-}" ]; then
+  export BAO_CACERT
+fi
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+target="{{ openbao_backup_dir }}/openbao-${stamp}.snap"
+
+# Fail loudly instead of silently writing to the local filesystem if NFS is down.
+mountpoint -q "{{ openbao_backup_mount }}"
+
+{{ openbao_bin }} operator raft snapshot save "${target}"
+chmod 0600 "${target}"
+
+# Retention
+find "{{ openbao_backup_dir }}" -maxdepth 1 -type f -name 'openbao-*.snap' \
+  -mtime +{{ openbao_backup_retention_days }} -print -delete
+
+echo "OpenBao snapshot written: ${target}"

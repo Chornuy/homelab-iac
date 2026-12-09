@@ -44,3 +44,14 @@ scrape_configs:
         target_label: instance
         replacement: $1
 {% endif %}
+
+{% if mongodb_exporter_targets is defined and mongodb_exporter_targets | default([]) | length > 0 %}
+  # MongoDB replica set exporters (installed by Packer, started by bootstrap).
+  # The exporter authenticates to mongod locally; /metrics needs no HTTP auth.
+  - job_name: 'mongodb'
+    scrape_interval: 15s
+    static_configs:
+      - targets: [{{ mongodb_exporter_targets | join(', ') }}]
+        labels:
+          cluster: rs-homelab
+{% endif %}

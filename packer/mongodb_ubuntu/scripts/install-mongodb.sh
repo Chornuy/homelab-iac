@@ -1,37 +1,43 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-echo "=== Updating System Repositories ==="
+# Installs MongoDB 8.0 and observability agents into the image. Runtime
+# configuration (keyfile, users, replica set, exporter credentials, log
+# shipping endpoint) is applied on first boot by mongo-bootstrap.service,
+# which is delivered and started by cloud-init/Terraform.
+
+MONGODB_EXPORTER_VERSION="0.44.0"
+ALLOY_VERSION="1.12.0"
+
+echo "=== Updating system packages ==="
 sudo apt-get update -y
-sudo apt-get install -y gnupg curl unzip
+sudo apt-get install -y --no-install-recommends \
+  ca-certificates curl gnupg jq lsb-release unzip xfsprogs parted
 
-echo "=== Installing MongoDB Community Edition ==="
-# Import the public GPG key for the official MongoDB repository
-curl -fsSL https://www.mongodb.org/static/pgp/server-7.0.asc | \
-   sudo gpg --output /usr/share/keyrings/mongodb-server-7.0.gpg --dearmor --yes
+echo "=== Installing MongoDB 8.0 ==="
+# MongoDB publishes packages per Ubuntu LTS. If/when a dedicated 26.04 repo is
+# unavailable, the noble (24.04) repo is the documented fallback; verify during
+# image build and adjust if MongoDB publishes a 26.04-specific repository.
+. /etc/os-release
+MONGO_REPO_CODENAME="${VERSION_CODENAME:-noble}"
+case "$MONGO_REPO_CODENAME" in
+  noble|jammy) ;;
+  *) MONGO_REPO_CODENAME="noble" ;;
+esac
 
-# Add the repository vector to your sources list
-echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-7.0.gpg ] https://repo.mongodb.org/apt/ubuntu jammy/mongodb-org/7.0 multiverse" | \
-   sudo tee /etc/apt/sources.list.d/mongodb-org-7.0.list
+curl -fsSL https://www.mongodb.org/static/pgp/server-8.0.asc |
+  sudo gpg --dearmor --yes -o /usr/share/keyrings/mongodb-server-8.0.gpg
+
+echo "deb [ arch=amd64,arm64 signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg ] https://repo.mongodb.org/apt/ubuntu ${MONGO_REPO_CODENAME}/mongodb-org/8.0 multiverse" |
+  sudo tee /etc/apt/sources.list.d/mongodb-org-8.0.list >/dev/null
 
 sudo apt-get update -y
 sudo apt-get install -y mongodb-org
 
-echo "=== Configuring MongoDB Network Bindings and HA Replica Set ==="
-# 1. Allow MongoDB to bind to your Proxmox LAN interface IPs, not just localhost
-sudo sed -i 's/bindIp: 127.0.0.1/bindIp: 0.0.0.0/' /etc/mongod.conf
-
-# 2. Append the Replica Set cluster identification block to the configuration file
-sudo tee -a /etc/mongod.conf <<EOF
-
-replication:
-  replSetName: "rs-homelab"
-EOF
-
-# Disable Transparent HugePages (THP) for MongoDB
-sudo tee /etc/systemd/system/disable-thp.service << 'EOF'
+echo "=== Disable Transparent HugePages (THP) for MongoDB ==="
+sudo tee /etc/systemd/system/disable-thp.service >/dev/null <<'EOF'
 [Unit]
-Description=Disable Transparent Huge Pages (THP) for MongoDB Performance
+Description=Disable Transparent Huge Pages (THP) for MongoDB
 DefaultDependencies=no
 After=sysinit.target local-fs.target
 Before=mongod.service
@@ -44,90 +50,83 @@ ExecStart=/bin/sh -c 'echo never > /sys/kernel/mm/transparent_hugepage/enabled &
 WantedBy=basic.target
 EOF
 
-# Enable the service so it executes on every boot automatically
-sudo systemctl daemon-reload
-sudo systemctl enable disable-thp.service
-sudo ufw disable
+echo "=== Installing Percona MongoDB Exporter ==="
+EXPORTER_ARCHIVE="mongodb_exporter-${MONGODB_EXPORTER_VERSION}.linux-amd64.tar.gz"
+curl -fsSL "https://github.com/percona/mongodb_exporter/releases/download/v${MONGODB_EXPORTER_VERSION}/${EXPORTER_ARCHIVE}" \
+  -o "/tmp/${EXPORTER_ARCHIVE}"
+tar -xzf "/tmp/${EXPORTER_ARCHIVE}" -C /tmp
+sudo install -m 0755 "/tmp/mongodb_exporter-${MONGODB_EXPORTER_VERSION}.linux-amd64/mongodb_exporter" /usr/local/bin/mongodb_exporter
+rm -rf "/tmp/${EXPORTER_ARCHIVE}" "/tmp/mongodb_exporter-${MONGODB_EXPORTER_VERSION}.linux-amd64"
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin mongodb_exporter 2>/dev/null || true
 
-
-echo "=== Baking Percona MongoDB Exporter ==="
-wget -q https://github.com/percona/mongodb_exporter/releases/download/v0.40.0/mongodb_exporter-0.40.0.linux-amd64.tar.gz -O /tmp/mongodb_exporter.tar.gz
-tar -xvf /tmp/mongodb_exporter.tar.gz -C /tmp/
-sudo mv /tmp/mongodb_exporter-0.40.0.linux-amd64/mongodb_exporter /usr/local/bin/
-sudo chmod +x /usr/local/bin/mongodb_exporter
-rm -rf /tmp/mongodb_exporter*
-
-sudo useradd --system --no-create-home --shell /bin/false mongodb_exporter || true
-
-sudo tee /etc/systemd/system/mongodb_exporter.service << 'EOF'
+sudo tee /etc/systemd/system/mongodb_exporter.service >/dev/null <<'EOF'
 [Unit]
-Description=MongoDB Exporter
-After=network.target mongod.service
-Wants=mongod.service
+Description=Prometheus MongoDB Exporter
+After=network-online.target mongod.service
+Wants=network-online.target
 
 [Service]
 User=mongodb_exporter
 Group=mongodb_exporter
 Type=simple
-ExecStart=/usr/local/bin/mongodb_exporter --mongodb.uri=mongodb://127.0.0.1:27017 --collect-all
-Restart=always
+EnvironmentFile=-/etc/default/mongodb_exporter
+ExecStart=/usr/local/bin/mongodb_exporter --collect-all --mongodb.uri=${MONGODB_URI}
+Restart=on-failure
 RestartSec=10s
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
-echo "=== Baking Promtail Agent ==="
-wget -q https://github.com/grafana/loki/releases/download/v2.9.4/promtail-linux-amd64.zip -O /tmp/promtail.zip
-sudo unzip /tmp/promtail.zip -d /usr/local/bin/
-sudo chmod +x /usr/local/bin/promtail-linux-amd64
-rm -rf /tmp/promtail.zip
+# Placeholder; mongo-bootstrap.sh writes a real URI (with monitoring creds)
+# when the replica set is initialized. Leaving it absent keeps the unit from
+# starting successfully until bootstrap configures it.
+sudo rm -f /etc/default/mongodb_exporter
 
-sudo mkdir -p /etc/promtail
+echo "=== Installing Grafana Alloy (log shipping agent) ==="
+ALLOY_ARCHIVE="alloy-linux-amd64.zip"
+curl -fsSL "https://github.com/grafana/alloy/releases/download/v${ALLOY_VERSION}/${ALLOY_ARCHIVE}" \
+  -o "/tmp/${ALLOY_ARCHIVE}"
+unzip -q -o "/tmp/${ALLOY_ARCHIVE}" -d /tmp
+sudo install -m 0755 /tmp/alloy-linux-amd64 /usr/local/bin/alloy
+rm -rf "/tmp/${ALLOY_ARCHIVE}" /tmp/alloy-linux-amd64
 
-# Create a default placeholder config (Will be safely overwritten by Cloud-Init)
-sudo tee /etc/promtail/config.yml << 'EOF'
-server:
-  http_listen_port: 9080
-  grpc_listen_port: 0
-
-positions:
-  filename: /tmp/positions.yaml
-
-clients:
-  - url: http://127.0.0.1:3100/loki/api/v1/push
-
-scrape_configs:
-- job_name: mongodb
-  static_configs:
-  - targets:
-      - localhost
-    labels:
-      job: mongodb
-      host: localhost
-      __path__: /var/log/mongodb/mongod.log
+sudo mkdir -p /etc/alloy
+sudo tee /etc/alloy/config.alloy >/dev/null <<'EOF'
+// Placeholder config. mongo-bootstrap.sh renders a real config (including the
+// Loki endpoint) when LOKI_URL is provided; otherwise the alloy service stays
+// disabled.
+logging {
+  level = "info"
+}
 EOF
 
-sudo tee /etc/systemd/system/promtail.service << 'EOF'
+sudo tee /etc/systemd/system/alloy.service >/dev/null <<'EOF'
 [Unit]
-Description=Promtail Log Shipper
-After=network.target
+Description=Grafana Alloy
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=root
-ExecStart=/usr/local/bin/promtail-linux-amd64 -config.file=/etc/promtail/config.yml
-Restart=always
+ExecStart=/usr/local/bin/alloy run /etc/alloy/config.alloy
+Restart=on-failure
 RestartSec=10s
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
-sudo systemctl enable mongodb_exporter.service
-
-echo "=== Cleaning Up & Disabling Daemons for Cloud-Init Handover ==="
+echo "=== Preparing bootstrap handoff ==="
 sudo systemctl daemon-reload
-sudo systemctl disable mongod
-sudo systemctl disable mongodb_exporter
-sudo systemctl disable promtail
+sudo systemctl enable disable-thp.service
+# Runtime enable/start is owned by mongo-bootstrap.service (cloud-init).
+sudo systemctl disable mongod.service || true
+sudo systemctl disable mongodb_exporter.service || true
+sudo systemctl disable alloy.service || true
+
+# Ensure mongod can read its log path after cloud-init/bootstrap manages it.
+sudo install -d -o mongodb -g mongodb -m 0755 /var/log/mongodb
+sudo install -d -o mongodb -g mongodb -m 0750 /var/lib/mongodb
+
+echo "=== MongoDB image preparation complete ==="

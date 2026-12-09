@@ -1,0 +1,8 @@
+---
+# Push endpoint of the Loki app running on TrueNAS. This is configuration,
+# not a secret; the credentials stay inside mongod's monitoring user.
+mongo_loki_url: "http://192.168.0.236:3100/loki/api/v1/push"
+
+mongodb_log_path: /var/log/mongodb/mongod.log
+alloy_config_path: /etc/alloy/config.alloy
+alloy_log_job: mongodb

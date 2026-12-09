@@ -41,7 +41,7 @@ variable "k8s_pod_cidr" {
 }
 
 variable "k8s_user" {
-  description = "SSH user baked into the k8s template"
+  description = "Default user baked into the k8s template; control-plane nodes also install admin.conf as its ~/.kube/config"
   type        = string
   default     = "ubuntu"
 }
@@ -69,6 +69,19 @@ variable "k8s_node_disk_storage" {
 variable "k8s_template_name" {
   type    = string
   default = "ubuntu-k8s-template"
+}
+
+variable "cilium_version" {
+  description = "Cilium Helm chart version installed by the bootstrap. Must match the Kubernetes minor version."
+  type        = string
+  # k8s 1.32 -> Cilium 1.18.x. Bump both together.
+  default = "v1.18.16"
+}
+
+variable "longhorn_version" {
+  description = "Longhorn Helm chart version. Keep it in sync with LONGHORN_VERSION in packer/k8s_ubuntu/scripts/k8s-prep.sh, which pre-pulls the images."
+  type        = string
+  default     = "v1.7.2"
 }
 
 variable "ssh_private_key_path" {

@@ -105,3 +105,9 @@ variable "mac_prefix" {
   type        = string
   default     = "52:54:00:22:34"
 }
+
+variable "firewall" {
+  description = "Enable the Proxmox firewall on the VM NIC"
+  type        = bool
+  default     = false
+}

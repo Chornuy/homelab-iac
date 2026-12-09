@@ -1,8 +1,10 @@
-# see */packer.pkr.hcl for a full list of possible variable values to override here
+# see packer.pkr.hcl for the full list of variables.
 proxmox_node             = ""
-proxmox_url              = ""
-proxmox_storage_pool     = ""
-proxmox_username         = ""
+proxmox_url              = "https://<proxmox-host>:8006/api2/json"
+proxmox_storage_pool     = "nvme-zfs"
+proxmox_username         = "user@pam!token-id"
 proxmox_api_token_secret = ""
-ubuntu_image             = ""
-proxmox_vm_id            = ""
+ubuntu_image             = "ubuntu-26.04.1-live-server-amd64.iso"
+proxmox_vm_id            = "900"
+template_name            = "mongo-8-ubuntu2604-template"
+template_description     = "Ubuntu 26.04.1 with MongoDB 8.0, mongodb_exporter, Grafana Alloy, and first-boot bootstrap"
