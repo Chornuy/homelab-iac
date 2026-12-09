@@ -1,0 +1,33 @@
+[Unit]
+Description=OpenBao secrets manager
+Documentation=https://openbao.org/docs/
+Requires=network-online.target
+After=network-online.target
+ConditionFileNotEmpty={{ openbao_config_file }}
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+User={{ openbao_user }}
+Group={{ openbao_group }}
+Type=notify
+ExecStart={{ openbao_bin }} server -config={{ openbao_config_file }}
+ExecReload=/bin/kill --signal HUP $MAINPID
+KillMode=process
+KillSignal=SIGINT
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=65536
+LimitMEMLOCK=infinity
+AmbientCapabilities=CAP_IPC_LOCK
+CapabilityBoundingSet=CAP_IPC_LOCK CAP_SYSLOG
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=full
+ReadWritePaths={{ openbao_data_dir }} {{ openbao_log_dir }}
+
+[Install]
+WantedBy=multi-user.target

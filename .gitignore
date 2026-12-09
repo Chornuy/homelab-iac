@@ -11,6 +11,9 @@
 inventory/hosts.ini
 # If you use ansible-vault, ignore the password file
 .vault_pass
+# Keep the example templates, ignore real vault files
+**/vars/**/vault.yml
+!**/vars/**/vault.example.yml
 
 # --- Packer ---
 output-*/
@@ -30,6 +33,14 @@ node_modules/
 id_rsa
 secrets.yml
 kubeconfig_proxmox
+
+# --- Terraform backend ---
+backend.hcl
+
+# --- Generated cloud-init snippets (never commit rendered secrets) ---
+**/.generated/
+**/files/*-cloud_init.cfg
+**/files/*-user_data_cloud_init.cfg
 
 # --- Logs ---
 *.log

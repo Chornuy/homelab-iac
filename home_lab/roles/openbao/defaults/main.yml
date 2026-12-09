@@ -1,0 +1,61 @@
+---
+# =============================================================================
+# OpenBao on ODROID (aarch64) with TrueNAS NFS snapshot backups
+# =============================================================================
+
+# --- Package ----------------------------------------------------------------
+openbao_version: "2.7.2"
+openbao_deb_arch: "arm64"
+openbao_release_url: "https://github.com/openbao/openbao/releases/download/v{{ openbao_version }}"
+openbao_deb_file: "openbao_{{ openbao_version }}_linux_{{ openbao_deb_arch }}.deb"
+openbao_cache_dir: "/var/cache/openbao"
+
+# --- Service / paths --------------------------------------------------------
+openbao_user: "openbao"
+openbao_group: "openbao"
+openbao_config_dir: "/etc/openbao"
+openbao_config_file: "/etc/openbao/bao.hcl"
+openbao_data_dir: "/var/lib/openbao/data"
+openbao_log_dir: "/var/log/openbao"
+openbao_bin: "/usr/bin/bao"
+
+# --- Listener ---------------------------------------------------------------
+openbao_port: 8200
+openbao_cluster_port: 8201
+openbao_listen_address: "0.0.0.0"
+# Address advertised to clients and cluster peers (IP is reachable from the LAN)
+openbao_advertise_address: "{{ ansible_default_ipv4.address }}"
+openbao_node_id: "{{ inventory_hostname }}"
+openbao_log_level: "info"
+
+# Integrated storage (Raft) is intentionally on LOCAL disk only. NFS is used
+# for snapshots, never for live Raft data (bbolt needs POSIX locks + mmap).
+openbao_disable_mlock: true
+
+# --- TLS --------------------------------------------------------------------
+openbao_tls_enabled: true
+openbao_tls_dir: "/etc/openbao/tls"
+openbao_tls_cert_file: "/etc/openbao/tls/openbao.crt"
+openbao_tls_key_file: "/etc/openbao/tls/openbao.key"
+openbao_tls_common_name: "{{ inventory_hostname }}"
+openbao_tls_days: 825
+openbao_tls_san: >-
+  DNS:{{ inventory_hostname }},DNS:{{ inventory_hostname }}.local,IP:{{ ansible_default_ipv4.address }}
+openbao_scheme: "{{ 'https' if openbao_tls_enabled else 'http' }}"
+
+# --- Snapshots to TrueNAS over NFS ------------------------------------------
+openbao_backup_enabled: true
+openbao_nfs_server: "192.168.0.236"
+openbao_nfs_export: "/mnt/tank/openbao-backups"
+openbao_backup_mount: "/mnt/openbao-backups"
+openbao_nfs_opts: "nfsvers=4.2,hard,timeo=600,retrans=2,_netdev,nofail,noatime"
+openbao_backup_dir: "{{ openbao_backup_mount }}"
+openbao_backup_retention_days: 14
+# systemd OnCalendar expression (daily by default)
+openbao_backup_on_calendar: "*-*-* 02:30:00"
+openbao_backup_random_delay: "15m"
+
+# Periodic token with the raft-snapshot policy. Leave empty to install the
+# snapshot tooling but keep the timer disabled until a token is provided.
+openbao_backup_token: ""
+openbao_backup_policy_file: "/etc/openbao/policies/raft-snapshot.hcl"

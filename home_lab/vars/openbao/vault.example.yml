@@ -1,0 +1,5 @@
+---
+# Copy to vars/openbao/vault.yml, set the token, then encrypt:
+#   ansible-vault encrypt vars/openbao/vault.yml
+# Never commit the encrypted file's password or the plaintext token.
+openbao_backup_token: ""

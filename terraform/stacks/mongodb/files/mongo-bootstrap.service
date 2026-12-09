@@ -1,0 +1,18 @@
+[Unit]
+Description=MongoDB first-boot bootstrap (driven by cloud-init)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/etc/mongodb/bootstrap.done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=/root
+WorkingDirectory=/root
+# A replica set needs members reachable; retry to tolerate boot ordering and
+# transient failures.
+ExecStart=/bin/bash -c 'for i in 1 2 3 4 5; do /usr/local/sbin/mongo-bootstrap.sh && exit 0; echo "attempt $i failed, retrying in 30s"; sleep 30; done; exit 1'
+TimeoutStartSec=45min
+
+# Started by cloud-init on first boot. Re-run manually with:
+#   systemctl start mongo-bootstrap.service

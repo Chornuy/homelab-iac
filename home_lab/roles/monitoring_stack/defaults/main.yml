@@ -13,3 +13,7 @@ node_exporter_hosts_targets:
 proxmox_pve_exporter: []
 
 cadvisor_targets: []
+
+# Percona mongodb_exporter targets (host:port). Populate when scraping the
+# MongoDB replica set from an Ansible-managed Prometheus instance.
+mongodb_exporter_targets: []

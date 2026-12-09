@@ -1,0 +1,23 @@
+# Paste this job into the Prometheus config of the TrueNAS Prometheus app.
+# Keep this file in Git so the job survives app upgrades/reinstalls.
+#
+# Replace CLUSTER_LABEL with:
+#   terraform -chdir=terraform/stacks/mongodb output -raw prometheus_cluster_label
+# It defaults to the MongoDB replica set name (currently rs-homelab).
+#
+# mongodb_exporter is baked into the MongoDB template and started by
+# mongo-bootstrap.service. It authenticates to mongod locally with the
+# dedicated `clusterMonitor` user, so /metrics needs no HTTP auth.
+#
+# Restrict TCP/9216 on the Mongo nodes to the Prometheus host (192.168.0.236).
+
+  - job_name: mongodb
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - 192.168.20.100:9216
+          - 192.168.20.101:9216
+          - 192.168.20.102:9216
+        labels:
+          cluster: CLUSTER_LABEL
+          environment: homelab

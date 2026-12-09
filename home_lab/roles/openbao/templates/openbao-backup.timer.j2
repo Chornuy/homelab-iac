@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily OpenBao Raft snapshot to TrueNAS
+
+[Timer]
+OnCalendar={{ openbao_backup_on_calendar }}
+RandomizedDelaySec={{ openbao_backup_random_delay }}
+Persistent=true
+Unit=openbao-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,62 @@
+# TrueNAS 25.10.8 Custom App YAML for a single-node Loki.
+# Paste/upload this whole file into Apps -> Custom App -> Custom App YAML.
+# The Loki config is embedded below via configs.content, so no second file is needed.
+# Create the data directory first (see docs/monitoring.md).
+
+services:
+  loki:
+    image: grafana/loki:3.7.10
+    command:
+      - -config.file=/etc/loki/config.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      - /mnt/ssd_disk_280gb/app_data/loki:/loki
+    configs:
+      - source: loki_config
+        target: /etc/loki/config.yaml
+    user: "568:568"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+configs:
+  loki_config:
+    content: |
+      auth_enabled: false
+      server:
+        http_listen_port: 3100
+        grpc_listen_port: 9096
+        log_level: info
+      common:
+        instance_addr: 127.0.0.1
+        path_prefix: /loki
+        storage:
+          filesystem:
+            chunks_directory: /loki/chunks
+            rules_directory: /loki/rules
+        replication_factor: 1
+        ring:
+          kvstore:
+            store: inmemory
+      schema_config:
+        configs:
+          - from: 2024-01-01
+            store: tsdb
+            object_store: filesystem
+            schema: v13
+            index:
+              prefix: index_
+              period: 24h
+      limits_config:
+        ingestion_rate_mb: 10
+        ingestion_burst_size_mb: 20
+        retention_period: 168h
+      compactor:
+        working_directory: /loki/compactor
+        retention_enabled: true
+        compaction_interval: 10m
+        delete_request_store: filesystem

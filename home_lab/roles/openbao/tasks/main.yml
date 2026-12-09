@@ -1,0 +1,301 @@
+---
+# =============================================================================
+# OpenBao on ODROID-C2 (aarch64), snapshots to TrueNAS over NFS
+# =============================================================================
+
+- name: Verify the target is a 64-bit ARM host
+  ansible.builtin.assert:
+    that:
+      - ansible_architecture in ['aarch64', 'arm64']
+    fail_msg: >-
+      This role targets the ODROID-C2 (aarch64), but {{ inventory_hostname }}
+      reports '{{ ansible_architecture }}'. The ODROID-XU4 is armv7 and would
+      need the armv6 build, which cannot use hardware AES/SHA.
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - openssl
+      - nfs-common
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ensure the package cache directory exists
+  ansible.builtin.file:
+    path: "{{ openbao_cache_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Download the OpenBao release and checksums
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - url: "{{ openbao_release_url }}/{{ openbao_deb_file }}"
+      dest: "{{ openbao_cache_dir }}/{{ openbao_deb_file }}"
+    - url: "{{ openbao_release_url }}/checksums.txt"
+      dest: "{{ openbao_cache_dir }}/checksums.txt"
+
+- name: Verify the package SHA256 checksum
+  ansible.builtin.shell: |
+    set -eu
+    grep -E "[[:space:]]\*?{{ openbao_deb_file }}$" checksums.txt > "{{ openbao_deb_file }}.sha256"
+    sha256sum -c "{{ openbao_deb_file }}.sha256"
+  args:
+    chdir: "{{ openbao_cache_dir }}"
+  changed_when: false
+
+- name: Read the currently installed OpenBao version
+  ansible.builtin.command: dpkg-query -W -f='${Version}' openbao
+  register: openbao_installed_version
+  changed_when: false
+  failed_when: false
+
+- name: Install the OpenBao package
+  ansible.builtin.apt:
+    deb: "{{ openbao_cache_dir }}/{{ openbao_deb_file }}"
+  when: >-
+    openbao_installed_version.rc != 0 or
+    not openbao_installed_version.stdout.startswith(openbao_version)
+
+- name: Check where the OpenBao CLI was installed
+  ansible.builtin.stat:
+    path: "{{ openbao_bin }}"
+  register: openbao_bin_stat
+
+- name: Fail if the OpenBao CLI is missing
+  ansible.builtin.fail:
+    msg: "{{ openbao_bin }} was not installed by the package; adjust openbao_bin."
+  when: not openbao_bin_stat.stat.exists
+
+- name: Ensure the OpenBao group exists
+  ansible.builtin.group:
+    name: "{{ openbao_group }}"
+    system: true
+    state: present
+
+- name: Ensure the OpenBao system user exists
+  ansible.builtin.user:
+    name: "{{ openbao_user }}"
+    group: "{{ openbao_group }}"
+    system: true
+    home: /var/lib/openbao
+    shell: /usr/sbin/nologin
+    create_home: false
+    state: present
+
+- name: Create OpenBao directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ openbao_config_dir }}", owner: root, group: "{{ openbao_group }}", mode: '0750' }
+    - { path: "{{ openbao_config_dir }}/policies", owner: root, group: "{{ openbao_group }}", mode: '0750' }
+    - { path: "{{ openbao_tls_dir }}", owner: root, group: "{{ openbao_group }}", mode: '0750' }
+    - { path: "/var/lib/openbao", owner: "{{ openbao_user }}", group: "{{ openbao_group }}", mode: '0700' }
+    - { path: "{{ openbao_data_dir }}", owner: "{{ openbao_user }}", group: "{{ openbao_group }}", mode: '0700' }
+    - { path: "{{ openbao_log_dir }}", owner: "{{ openbao_user }}", group: "{{ openbao_group }}", mode: '0750' }
+
+- name: Generate a self-signed TLS certificate for the API listener
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -x509
+      - -nodes
+      - -newkey
+      - rsa:2048
+      - -sha256
+      - -days
+      - "{{ openbao_tls_days }}"
+      - -keyout
+      - "{{ openbao_tls_key_file }}"
+      - -out
+      - "{{ openbao_tls_cert_file }}"
+      - -subj
+      - "/CN={{ openbao_tls_common_name }}"
+      - -addext
+      - "subjectAltName={{ openbao_tls_san }}"
+    creates: "{{ openbao_tls_cert_file }}"
+  when: openbao_tls_enabled
+  notify: Restart OpenBao
+
+- name: Secure the TLS key and certificate
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: "{{ openbao_group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ openbao_tls_key_file }}", mode: '0640' }
+    - { path: "{{ openbao_tls_cert_file }}", mode: '0644' }
+  when: openbao_tls_enabled
+
+- name: Install the OpenBao server configuration
+  ansible.builtin.template:
+    src: bao.hcl.j2
+    dest: "{{ openbao_config_file }}"
+    owner: root
+    group: "{{ openbao_group }}"
+    mode: '0640'
+  notify: Restart OpenBao
+
+- name: Install the OpenBao systemd unit
+  ansible.builtin.template:
+    src: openbao.service.j2
+    dest: /etc/systemd/system/openbao.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart OpenBao
+
+- name: Enable and start OpenBao
+  ansible.builtin.systemd_service:
+    name: openbao
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# -----------------------------------------------------------------------------
+# TrueNAS NFS mount used only for snapshots
+# -----------------------------------------------------------------------------
+- name: Ensure the NFS backup mount point exists
+  ansible.builtin.file:
+    path: "{{ openbao_backup_mount }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  when: openbao_backup_enabled
+
+- name: Mount the TrueNAS NFS export for snapshots
+  ansible.posix.mount:
+    state: mounted
+    fstype: nfs
+    src: "{{ openbao_nfs_server }}:{{ openbao_nfs_export }}"
+    path: "{{ openbao_backup_mount }}"
+    opts: "{{ openbao_nfs_opts }}"
+  when: openbao_backup_enabled
+
+- name: Ensure the snapshot directory exists on the export
+  ansible.builtin.file:
+    path: "{{ openbao_backup_dir }}"
+    state: directory
+  when: openbao_backup_enabled
+
+# -----------------------------------------------------------------------------
+# Snapshot policy, script, service and timer
+# -----------------------------------------------------------------------------
+- name: Install the least-privilege snapshot policy (reference copy)
+  ansible.builtin.template:
+    src: openbao-snapshot-policy.hcl.j2
+    dest: "{{ openbao_backup_policy_file }}"
+    owner: root
+    group: "{{ openbao_group }}"
+    mode: '0640'
+  when: openbao_backup_enabled
+
+- name: Install the snapshot script
+  ansible.builtin.template:
+    src: openbao-snapshot.sh.j2
+    dest: /usr/local/sbin/openbao-snapshot.sh
+    owner: root
+    group: root
+    mode: '0750'
+  when: openbao_backup_enabled and openbao_backup_token | length > 0
+
+- name: Install the backup credentials (root-only)
+  ansible.builtin.copy:
+    dest: /etc/openbao/backup.env
+    owner: root
+    group: root
+    mode: '0600'
+    content: |
+      BAO_ADDR={{ openbao_scheme }}://{{ openbao_advertise_address }}:{{ openbao_port }}
+      BAO_TOKEN={{ openbao_backup_token }}
+      {%- if openbao_tls_enabled %}
+      BAO_CACERT={{ openbao_tls_cert_file }}
+      {%- endif %}
+  when: openbao_backup_enabled and openbao_backup_token | length > 0
+  notify: Restart OpenBao backup timer
+
+- name: Install the snapshot service and timer
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - { src: openbao-backup.service.j2, dest: openbao-backup.service }
+    - { src: openbao-backup.timer.j2, dest: openbao-backup.timer }
+  when: openbao_backup_enabled and openbao_backup_token | length > 0
+  notify:
+    - Reload systemd for OpenBao backup units
+    - Restart OpenBao backup timer
+
+- name: Enable and start the snapshot timer
+  ansible.builtin.systemd_service:
+    name: openbao-backup.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: openbao_backup_enabled and openbao_backup_token | length > 0
+
+- name: Check for a previously installed snapshot timer
+  ansible.builtin.stat:
+    path: /etc/systemd/system/openbao-backup.timer
+  register: openbao_backup_timer_stat
+  when: openbao_backup_enabled
+
+- name: Remove snapshot tooling when no backup token is configured
+  when: >-
+    openbao_backup_enabled and
+    openbao_backup_token | length == 0 and
+    (openbao_backup_timer_stat is defined and openbao_backup_timer_stat.stat.exists)
+  block:
+    - name: Stop and disable the snapshot timer
+      ansible.builtin.systemd_service:
+        name: openbao-backup.timer
+        enabled: false
+        state: stopped
+
+    - name: Remove snapshot units and credentials
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/openbao-backup.timer
+        - /etc/systemd/system/openbao-backup.service
+        - /usr/local/sbin/openbao-snapshot.sh
+        - /etc/openbao/backup.env
+      notify: Reload systemd for OpenBao backup units
+
+- name: Explain the one-time backup token setup
+  ansible.builtin.debug:
+    msg:
+      - "OpenBao is installed, but no snapshot token is configured."
+      - "1) Initialise and unseal OpenBao (see docs/openbao.md)."
+      - "2) bao policy write raft-snapshot {{ openbao_backup_policy_file }}"
+      - "3) Create a periodic token scoped to that policy and store it in /etc/openbao/backup.env"
+      - "4) Set openbao_backup_token and re-run this play to enable the timer."
+  when: openbao_backup_enabled and openbao_backup_token | length == 0
+
+- name: Remind about initialisation and unsealing
+  ansible.builtin.debug:
+    msg:
+      - "OpenBao is running on {{ openbao_scheme }}://{{ openbao_advertise_address }}:{{ openbao_port }} (sealed after every restart)."
+      - "Initialise once with: bao operator init -key-shares=5 -key-threshold=3"
+      - "Then unseal with three keys after each reboot. See docs/openbao.md."
